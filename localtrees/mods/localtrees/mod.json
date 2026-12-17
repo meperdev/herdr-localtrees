@@ -1,0 +1,20 @@
+{
+  "place": "none",
+  "title": "LocalTrees",
+  "overlay": {
+    "kind": "dialog",
+    "width": 0.64,
+    "height": 0.86
+  },
+  "palette": [
+    {
+      "title": "LocalTrees",
+      "command": "mod.open",
+      "args": {
+        "name": "localtrees"
+      },
+      "group": "Tools",
+      "words": "localtrees dev stacks servers worktrees urls logs"
+    }
+  ]
+}

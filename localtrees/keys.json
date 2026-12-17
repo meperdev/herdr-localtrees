@@ -1,0 +1,11 @@
+{
+  "global": {
+    "alt-shift-s": "mod.open:localtrees"
+  },
+  "mod:localtrees": {
+    "escape": "localtrees.escape"
+  },
+  "mod:localtrees > Input": {
+    "escape": "localtrees.escape"
+  }
+}
