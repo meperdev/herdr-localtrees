@@ -142,6 +142,7 @@ import sys
 
 key_src, key_dst, key_bak, layouts_dir, herdr_bin, layout_override, backup_dir, shipped_text, mod = sys.argv[1:10]
 shipped = set(shipped_text.split())
+chosen_layout = None
 
 
 def load_json(path):
@@ -294,6 +295,7 @@ def merge_keys():
 
 
 def install_layout():
+    global chosen_layout
     layout = layout_override.strip()
     if not layout:
         try:
@@ -319,6 +321,7 @@ def install_layout():
         print("Layout file not found: %s; skipping layout setup" % path)
         print("  Pass --layout <personal-layout> or paste the launcher block into one by hand.")
         return
+    chosen_layout = layout
     try:
         data = load_json(path)
     except Exception as error:
@@ -349,8 +352,43 @@ def install_layout():
     print("Updated layout '%s': added the LocalTrees launcher" % layout)
 
 
+def sync_active_layout():
+    # An external edit to the layout file is not seen by a running window, and a
+    # later layout command (resize/show/hide from another mod) can save the stale
+    # tree back over it. Push the edited tree through layout.set so the live
+    # window and its click state both own the launcher.
+    if not chosen_layout:
+        return
+    path = os.path.join(layouts_dir, chosen_layout + ".json")
+    try:
+        data = load_json(path)
+        if not has_launcher(data):
+            return
+    except Exception:
+        return
+    try:
+        raw = subprocess.check_output([herdr_bin, "status"], text=True, stderr=subprocess.DEVNULL)
+        active = (json.loads(raw) or {}).get("layout", "")
+    except Exception:
+        return
+    if active != chosen_layout:
+        return
+    try:
+        result = subprocess.run(
+            [herdr_bin, "do", "layout.set", "--layout", json.dumps(data, separators=(",", ":"))],
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+    except Exception:
+        return
+    if result.returncode == 0:
+        print("Reloaded layout '%s' in the running Herdr window" % chosen_layout)
+
+
 merge_keys()
 install_layout()
+sync_active_layout()
 PY
 
   say "LocalTrees for Herdr installed."

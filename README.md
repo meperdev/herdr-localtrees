@@ -51,7 +51,7 @@ What the installer does:
    - a `status-row`/`status-bar` row: appends the launcher block;
    - a bottom single `status` block (`gentle-status` or `workspace-status`): wraps it in a 28 px row with the launcher on the right;
    - an old `localtrees-launcher` block is migrated to the `localtrees` mod with `props.role = "launcher"`.
-   Shipped layouts (`main`, `terminals`, `win98`) are never edited. If no status row exists, the shortcut and palette still work; the installer prints the block to add to a personal layout.
+   Shipped layouts (`main`, `terminals`, `win98`) are never edited. If no status row exists, the shortcut and palette still work; the installer prints the block to add to a personal layout. When the edited layout is the one shown in a running Herdr window, the installer also reloads it with `layout.set`, so a later layout command from another mod cannot save a stale tree over the new launcher.
 5. Backs up every replaced file under `~/.config/herdr-app/.localtrees-install/backups/<timestamp>/`.
 
 Options and environment variables:
