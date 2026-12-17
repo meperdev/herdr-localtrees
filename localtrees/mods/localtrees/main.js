@@ -7,7 +7,15 @@
 
 import { exists } from "fs/promises";
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import {
+  v_flex,
+  h_flex,
+  InputState,
+  Input,
+  ScrollHandle,
+  resizable_panel,
+  v_resizable,
+} from "gpui-base";
 import {
   checking,
   closeOverlay,
@@ -31,6 +39,9 @@ import { Launcher } from "./launcher.js";
 const POLL_IDLE_MS = 3000;
 const POLL_BUSY_MS = 900;
 const LOG_POLL_MS = 2000;
+const CONSOLE_DEFAULT_H = 340;
+const CONSOLE_MIN_H = 140;
+const CONSOLE_MAX_H = 900;
 const TASK_STORE = "localtrees.task.v1";
 const UI_STORE = "localtrees.ui.v1";
 const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
@@ -73,6 +84,12 @@ async function runLocaltrees(args, options) {
       throw error;
     }
   }
+}
+
+function clampConsoleHeight(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return CONSOLE_DEFAULT_H;
+  return Math.round(Math.max(CONSOLE_MIN_H, Math.min(CONSOLE_MAX_H, n)));
 }
 
 function cleanPath(p) {
@@ -121,6 +138,8 @@ export default class LocalTrees extends View {
     this.logSeq = 0;
     this.copied = null;
     this.actionError = null;
+    this.confirmRemove = null;
+    this.consoleHeight = CONSOLE_DEFAULT_H;
     this.missingDirs = new Set();
     this.missingRepos = new Set();
     this.pendingSelectProject = null;
@@ -163,6 +182,7 @@ export default class LocalTrees extends View {
         }
         if (command !== "escape") continue;
         if (this.filterText().length > 0) this.clearFilter(cx);
+        else if (this.confirmRemove) this.confirmRemove = null;
         else if (this.overlay) closeOverlay(this.overlay);
         try {
           cx.notify();
@@ -220,6 +240,7 @@ export default class LocalTrees extends View {
         this.hasSavedCollapsed = true;
       }
       if (typeof saved?.follow === "boolean") this.follow = saved.follow;
+      if (typeof saved?.consoleHeight === "number") this.consoleHeight = clampConsoleHeight(saved.consoleHeight);
     } catch {}
   }
 
@@ -231,6 +252,7 @@ export default class LocalTrees extends View {
           selectedKey: this.selectedKey,
           collapsed: [...this.collapsed],
           follow: this.follow,
+          consoleHeight: this.consoleHeight,
         }),
       );
     } catch {}
@@ -724,6 +746,7 @@ export default class LocalTrees extends View {
     if (this.selectedKey === key) return;
     this.selectedKey = key;
     this.copied = null;
+    this.confirmRemove = null;
     this.collapsed.delete(inst.project);
     if (this.console && this.console.key !== key) this.closeConsoleState();
     this.persistUi();
@@ -878,6 +901,7 @@ export default class LocalTrees extends View {
     this.selectedKey = error.key;
     if (error.kind === "start") this.startStack(inst, error.service || null, cx);
     else if (error.kind === "stop") this.stopStack(inst, cx);
+    else if (error.kind === "remove") this.removeProject(inst, cx);
     else if (error.kind === "task") {
       const task = (inst.tasks ?? []).find((item) => item.id === error.taskId);
       if (task) this.startTask(inst, task, cx);
@@ -1279,6 +1303,12 @@ export default class LocalTrees extends View {
           if (this.filterText().length > 0) {
             cx.stop_propagation();
             this.clearFilter(cx);
+            return;
+          }
+          if (this.confirmRemove) {
+            cx.stop_propagation();
+            this.confirmRemove = null;
+            cx.notify();
             return;
           }
           if (this.overlay) {
@@ -1753,24 +1783,42 @@ export default class LocalTrees extends View {
       .min_h(0)
       .h_full()
       .child(this.detailHeader(t, inst, this.currentKey() === key, cx));
+    if (this.confirmRemove === inst.project) detail.child(this.confirmRemoveBanner(t, inst, cx));
     if (this.missingDirs.has(key)) detail.child(this.missingDirectoryBanner(t, inst, cx));
     if (this.actionError?.key === key) detail.child(this.actionErrorBanner(t, cx));
     if (this.problems.length > 0) detail.child(this.problemBanner(t));
+    const scroll = v_flex()
+      .id("lt-detail-scroll")
+      .flex_1()
+      .min_h(0)
+      .overflow_y_scrollbar()
+      .px(20)
+      .pt(12)
+      .pb(16)
+      .gap(16)
+      .child(this.urlBar(t, inst, cx))
+      .child(this.servicesSection(t, inst, cx))
+      .when((inst.tasks ?? []).length > 0, (el) => el.child(this.tasksSection(t, inst, cx)));
+    const consoleOpen = Boolean(this.console && this.console.key === key);
+    if (!consoleOpen) {
+      detail.child(scroll);
+      return detail;
+    }
     detail.child(
-      v_flex()
-        .id("lt-detail-scroll")
+      v_resizable("localtrees.detail.console")
         .flex_1()
         .min_h(0)
-        .overflow_y_scrollbar()
-        .px(20)
-        .pt(12)
-        .pb(16)
-        .gap(16)
-        .child(this.urlBar(t, inst, cx))
-        .child(this.servicesSection(t, inst, cx))
-        .when((inst.tasks ?? []).length > 0, (el) => el.child(this.tasksSection(t, inst, cx))),
+        .w_full()
+        .on_resize((sizes) => this.onResizeConsole(sizes))
+        .child(resizable_panel().min_h(0).size_range(160).child(scroll))
+        .child(
+          resizable_panel()
+            .size(this.consoleHeight)
+            .size_range(CONSOLE_MIN_H, CONSOLE_MAX_H)
+            .min_h(0)
+            .child(this.consoleView(t, inst, cx)),
+        ),
     );
-    if (this.console && this.console.key === key) detail.child(this.consoleView(t, inst, cx));
     return detail;
   }
 
@@ -1860,6 +1908,29 @@ export default class LocalTrees extends View {
         }),
       );
     }
+    actions.child(
+      button(
+        "lt-remove-project",
+        "Remove project",
+        (cx) => {
+          this.confirmRemove = this.confirmRemove === inst.project ? null : inst.project;
+          if (this.actionError?.key === instKey(inst) && this.actionError?.kind === "remove") {
+            this.actionError = null;
+          }
+          cx.notify();
+        },
+        {
+          kind: "ghost",
+          icon: ICONS.trash,
+          off: this.busy.has(this.actionKey(inst, "__remove")),
+          on: this.confirmRemove === inst.project,
+          h: 30,
+          px: 9,
+          size: 11.5,
+          tip: "Remove this project from LocalTrees",
+        },
+      ),
+    );
 
     return h_flex()
       .flex_none()
@@ -1871,6 +1942,141 @@ export default class LocalTrees extends View {
       .justify_between()
       .child(v_flex().flex_1().min_w(0).gap(5).child(titleRow).child(meta))
       .child(actions);
+  }
+
+  onResizeConsole(sizes) {
+    if (!Array.isArray(sizes) || sizes.length < 2) return;
+    const next = clampConsoleHeight(sizes[1]);
+    if (next === this.consoleHeight) return;
+    this.consoleHeight = next;
+    this.persistUi();
+  }
+
+  removeProject(inst, cx) {
+    const project = inst.project;
+    const name = inst.name || project;
+    const projectInstances = this.instances.filter((item) => item.project === project);
+    const ikey = instKey(inst);
+    const busyKey = this.actionKey(inst, "__remove");
+    if (this.busy.has(busyKey)) return;
+    if (this.actionError?.key === ikey && this.actionError?.kind === "remove") this.actionError = null;
+    this.busy.add(busyKey);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let failure = null;
+      try {
+        for (const item of projectInstances) {
+          if (!item.dir) continue;
+          let present = false;
+          try {
+            present = await exists(item.dir);
+          } catch {
+            present = true;
+          }
+          if (!present) continue;
+          const result = await runLocaltrees(["down", "--path", item.dir], {
+            cwd: home(),
+            timeout: 60000,
+          });
+          if (result.code !== 0) {
+            throw new Error(cleanOutput(result) || `localtrees down exited ${result.code}`);
+          }
+        }
+        const configPath = `${home()}/.config/localtrees/${project}.json`;
+        const raw = await readTextFile(configPath);
+        if (raw === null) throw new Error(`Config file not found: ${configPath}`);
+        try {
+          await writeTextFile(`${configPath}.bak-${Date.now()}`, raw, null);
+        } catch {}
+        const removed = await exec("rm", ["-f", "--", configPath], { timeout: 5000 });
+        if (removed.code !== 0) throw new Error(cleanOutput(removed) || `rm exited ${removed.code}`);
+        this.dockerServices.delete(project);
+        for (const item of projectInstances) {
+          const itemKey = instKey(item);
+          this.missingDirs.delete(itemKey);
+          this.missingRepos.delete(itemKey);
+        }
+        if (this.console && projectInstances.some((item) => instKey(item) === this.console.key)) {
+          this.closeConsoleState();
+        }
+        this.confirmRemove = null;
+        this.lastDirCheck = 0;
+        notify({
+          title: `Removed ${name}`,
+          body: `Deleted ~/.config/localtrees/${project}.json`,
+          level: "success",
+          timeout: 2400,
+        });
+      } catch (error) {
+        failure = String(error?.message || error);
+      }
+      this.busy.delete(busyKey);
+      if (failure) {
+        this.actionError = { key: ikey, kind: "remove", project, message: failure };
+        notify({ title: `Could not remove ${name}`, body: failure.slice(0, 280), level: "error" });
+      }
+      this.refresh(cx);
+      try {
+        cx.notify();
+      } catch {}
+    });
+  }
+
+  confirmRemoveBanner(t, inst, cx) {
+    const project = inst.project;
+    const name = inst.name || project;
+    const busy = this.busy.has(this.actionKey(inst, "__remove"));
+    return h_flex()
+      .flex_none()
+      .mx(20)
+      .mb(4)
+      .px(10)
+      .py(8)
+      .gap(8)
+      .items_center()
+      .rounded(8)
+      .bg(fade(t.ansi1, 0.1))
+      .border_1()
+      .border_color(fade(t.ansi1, 0.35))
+      .child(svg(ICONS.trash).size(14).flex_none().text_color(t.ansi1))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w(0)
+          .gap(2)
+          .child(div().text_size(12).font_medium().text_color(t.foreground).child(`Remove project ${name}?`))
+          .child(
+            div()
+              .text_size(11.5)
+              .line_height(1.4)
+              .text_color(t.muted)
+              .child(
+                `Stops its running services and deletes ~/.config/localtrees/${project}.json after keeping a backup. Source folders are not touched.`,
+              ),
+          ),
+      )
+      .child(
+        button(
+          "lt-remove-cancel",
+          "Cancel",
+          (cx) => {
+            this.confirmRemove = null;
+            cx.notify();
+          },
+          { kind: "secondary", h: 26, px: 9, size: 11, off: busy },
+        ),
+      )
+      .child(
+        button("lt-remove-confirm", "Remove project", (cx) => this.removeProject(inst, cx), {
+          kind: "danger",
+          icon: ICONS.trash,
+          busy,
+          h: 26,
+          px: 9,
+          size: 11,
+          tip: "Stop this project's services and delete its LocalTrees config",
+        }),
+      );
   }
 
   relocateProject(inst, folder, cx) {
@@ -2055,11 +2261,13 @@ export default class LocalTrees extends View {
     const title =
       error.kind === "stop"
         ? "Could not stop the stack"
-        : error.kind === "task"
-          ? "Could not run the task"
-          : error.service
-            ? `Could not start ${error.service}`
-            : "Could not start the stack";
+        : error.kind === "remove"
+          ? "Could not remove the project"
+          : error.kind === "task"
+            ? "Could not run the task"
+            : error.service
+              ? `Could not start ${error.service}`
+              : "Could not start the stack";
     const message = String(error.message || "");
     const short = message.length > 260 ? `${message.slice(0, 260)}…` : message;
     return h_flex()
@@ -2671,9 +2879,9 @@ export default class LocalTrees extends View {
     }
 
     return v_flex()
-      .flex_none()
-      .h(226)
+      .size_full()
       .min_h(0)
+      .overflow_hidden()
       .border_t(1)
       .border_color(t.border)
       .child(header)

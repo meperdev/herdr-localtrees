@@ -10,11 +10,12 @@ LocalTrees gives every worktree a stable `*.localhost` hostname. This mod shows 
 
 - **Panel** (`Alt+Shift+S`, command palette → **LocalTrees**, or the status-row tree icon when the layout has one):
   - Worktree navigator grouped by project, with instant filter, `↑`/`↓` navigation, `Enter`, and a follow-active-space toggle.
-  - Worktree detail: branch, path, primary URL with copy/open, **Start stack** / **Stop**, and problem / action-error banners with Retry.
+  - Worktree detail: branch, path, primary URL with copy/open, **Start stack** / **Stop**, **Remove project**, and problem / action-error banners with Retry.
   - Services: live state (`Running`, `Starting`, `Stopped`, `Exited`, `External`, `Declared`), public URL, start-one, logs and open-in-browser actions.
   - Tasks: run declared tasks as daemon jobs with live output, **Cancel**, exit status, truncation notice, and `Run again`. The last task's job, state and output are remembered across panel closes and app restarts; a re-opened panel reconnects to a still-running task.
-  - Console: process logs (auto-refreshed) or Docker Compose logs (`docker logs --tail 200`, manual refresh), plus task output; copy and close.
+  - Console: process logs (auto-refreshed) or Docker Compose logs (`docker logs --tail 200`, manual refresh), plus task output; copy and close. It opens at 340 px and the divider above it can be dragged to resize it between 140 and 900 px; the height is remembered.
   - Missing directories: **Locate folder…** (native folder picker; updates the project's `dir` in `~/.config/localtrees/<project>.json` with a backup), **Create folder**, **Open repo**, and **Copy path**.
+  - Remove project: asks for confirmation in a banner, stops the project's running services, keeps a `.bak-<timestamp>` copy, and deletes `~/.config/localtrees/<project>.json`. Source folders are never touched.
   - Offline state with **Start daemon** and **Retry**; route/config problem banner; loading and empty states.
 - **Launcher**: a 26 px tree mark for a status row. A semantic dot shows running (done), starting (working), partial failure/config problems (blocked), or idle/offline (dim). Its tooltip summarizes running/starting/exited/config problems/worktrees. Clicking toggles the panel (`mod.open`); it highlights while the panel is open.
 
@@ -68,6 +69,7 @@ LOCALTREES_HERDR_REPO=owner/repo LOCALTREES_HERDR_REF=main sh install.sh
 - The panel opens on the worktree of the active Herdr space when there is one; otherwise it remembers the last selected worktree. The crosshair button in the sidebar footer toggles **follow active space**.
 - `Start stack` runs `localtrees up --path <dir> --wait 1`; `Stop` runs `localtrees down --path <dir>`. Starting one service runs `localtrees up --path <dir> --wait 1 --service <id>`.
 - Tasks run as daemon jobs (`POST /api/task` then `GET /api/task/status`), show output while running, and can be canceled with `POST /api/task/cancel`. Output keeps the daemon's last 64 KB. Closing the console or the panel does not cancel a task; the next open reconnects and selects its worktree.
+- **Remove project** opens a confirmation banner. Confirming runs `localtrees down --path <dir>` for every existing worktree of the project, writes a timestamped `.bak` copy of the project config, then deletes `~/.config/localtrees/<project>.json`. The source folders and git worktrees stay untouched; `Esc` cancels the confirmation first.
 - Copying a URL, config path, missing path or console output shows a toast and a check icon.
 - Hover any icon button for its tooltip.
 
@@ -86,6 +88,7 @@ The installer only adds these when the key or section is free; conflicting bindi
 - **“LocalTrees daemon is offline”**: the daemon at `http://localtrees.localhost:<port>` did not answer. Use **Start daemon** (runs `localtrees routes --json`) or **Retry**.
 - **Docker logs**: only available once the Compose container exists; use the console's refresh button after starting the stack. Process services auto-refresh their logs.
 - **Missing project directory**: use **Locate folder…** to point the project at the right folder; the config JSON is backed up first. **Create folder** creates the configured path empty. If only a worktree/subfolder is missing while the repo exists, **Open repo** opens the repo and the banner suggests recreating the worktree from git.
+- **Remove a project**: use **Remove project** in the detail header and confirm. It removes the LocalTrees declaration, stops its services and keeps a `.bak-<timestamp>` next to the deleted config; delete that backup manually if you no longer need it.
 - **No tree icon**: the active layout may be shipped or have no status row. Use `Alt+Shift+S` or the palette, or add the block from the installer's message to a personal layout's status row.
 
 ## Uninstall

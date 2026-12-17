@@ -4,3 +4,5 @@
 *.error
 .herdr-localtrees/
 .localtrees-install/
+localtrees/mods/localtrees/gpui-kit.d.ts
+localtrees/mods/localtrees/jsconfig.json

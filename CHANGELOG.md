@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 — 2026-12-17
+
+- **Remove project** action in the detail header with an inline confirmation
+  banner: stops the project's running services, keeps a timestamped backup, and
+  deletes `~/.config/localtrees/<project>.json` without touching source folders.
+- Resizable console/logs panel: opens at 340 px (up from 226 px), drag the top
+  divider to adjust between 140 and 900 px, and the chosen height is remembered.
+
 ## 1.0.0 — 2026-12-17
 
 First public release.

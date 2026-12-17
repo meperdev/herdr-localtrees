@@ -24,6 +24,7 @@ export const ICONS = {
   follow: "mods/localtrees/follow.svg",
   folder: "mods/localtrees/folder.svg",
   plus: "mods/localtrees/plus.svg",
+  trash: "mods/localtrees/trash.svg",
 };
 
 export const mono = () => settings()?.font_family || "JetBrains Mono";
@@ -101,6 +102,12 @@ export function button(id, label, action, o = {}) {
   if (o.kind === "secondary") {
     el.bg(t.surface).border_1().border_color(t.border).text_color(t.foreground);
     return clickable(el, action, o, (s, down) => s.bg(down ? t.selected : t.hover).border_color(t.input));
+  }
+  if (o.kind === "danger") {
+    el.bg(fade(t.ansi1, 0.14)).border_1().border_color(fade(t.ansi1, 0.4)).text_color(t.ansi1);
+    return clickable(el, action, o, (s, down) =>
+      s.bg(fade(t.ansi1, down ? 0.3 : 0.22)).border_color(t.ansi1),
+    );
   }
   el.text_color(o.on ? t.foreground : t.muted);
   if (o.on) el.bg(t.selected);
